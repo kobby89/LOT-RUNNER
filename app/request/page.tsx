@@ -89,8 +89,16 @@ export default function RequestPage() {
       });
 
       if (!res.ok) {
-        const body = await res.json();
-        throw new Error(body?.error ? "Check the form — some fields need fixing." : "Something went wrong. Try again.");
+        let message = "Something went wrong. Try again, or contact us directly if it keeps happening.";
+        try {
+          const body = await res.json();
+          if (body?.error) {
+            message = typeof body.error === "string" ? body.error : "Check the form — some fields need fixing.";
+          }
+        } catch {
+          // Response wasn't valid JSON (e.g. a server crash) — fall back to the generic message above.
+        }
+        throw new Error(message);
       }
 
       const { request } = await res.json();

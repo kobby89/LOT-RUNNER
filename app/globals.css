@@ -61,7 +61,7 @@ h2.sec-h{font-size:34px;margin:0 0 14px;}
 .dash-head{display:flex;justify-content:space-between;align-items:center;padding:18px 22px;border-bottom:1px solid var(--line-light);flex-wrap:wrap;gap:10px;}
 .dash-head .h{font-family:var(--disp);font-weight:600;font-size:16px;}
 .status-pill{font-family:var(--mono);font-size:11px;letter-spacing:1px;text-transform:uppercase;padding:5px 10px;background:var(--steel);color:var(--chalk);}
-.track{display:grid;grid-template-columns:repeat(5,1fr);padding:26px 22px 30px;gap:20px;}
+.track{display:grid;grid-template-columns:repeat(7,1fr);padding:26px 22px 30px;gap:14px;}
 .track-step{text-align:center;position:relative;}
 .track-step .node{width:16px;height:16px;border-radius:50%;background:var(--line-light);margin:0 auto 10px;border:2px solid var(--chalk);position:relative;z-index:2;}
 .track-step.done .node{background:var(--safety);}

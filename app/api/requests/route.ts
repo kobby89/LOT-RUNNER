@@ -19,28 +19,45 @@ const NewRequestSchema = z.object({
 // POST /api/requests — a customer submits a new car request.
 // No payment happens here; this just opens the ticket.
 export async function POST(req: NextRequest) {
-  const body = await req.json();
-  const parsed = NewRequestSchema.safeParse(body);
+  let body;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Malformed request body" }, { status: 400 });
+  }
 
+  const parsed = NewRequestSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const request = await prisma.request.create({
-    data: {
-      ...parsed.data,
-      statusEvents: {
-        create: { status: "SUBMITTED", note: "Request submitted by customer." },
+  let request;
+  try {
+    request = await prisma.request.create({
+      data: {
+        ...parsed.data,
+        statusEvents: {
+          create: { status: "SUBMITTED", note: "Request submitted by customer." },
+        },
       },
-    },
-  });
+    });
+  } catch (err) {
+    console.error("Failed to create request:", err);
+    return NextResponse.json(
+      { error: "Something went wrong saving your request. Please try again or contact us directly." },
+      { status: 500 }
+    );
+  }
 
-  const origin = req.headers.get("origin") || `https://${req.headers.get("host")}`;
-  await sendRequestReceivedEmail(
-    request.contactEmail,
-    request.customerName,
-    `${origin}/dashboard/${request.id}`
-  );
+  // Email failure should never break request creation — the request is
+  // already saved at this point, so we log and move on rather than
+  // returning an error for something the customer already succeeded at.
+  try {
+    const origin = req.headers.get("origin") || `https://${req.headers.get("host")}`;
+    await sendRequestReceivedEmail(request.contactEmail, request.customerName, `${origin}/dashboard/${request.id}`);
+  } catch (err) {
+    console.error("Confirmation email failed (request was still created):", err);
+  }
 
   return NextResponse.json({ request }, { status: 201 });
 }
@@ -54,9 +71,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const requests = await prisma.request.findMany({
-    orderBy: { createdAt: "desc" },
-  });
-
-  return NextResponse.json({ requests });
+  try {
+    const requests = await prisma.request.findMany({
+      orderBy: { createdAt: "desc" },
+    });
+    return NextResponse.json({ requests });
+  } catch (err) {
+    console.error("Failed to list requests:", err);
+    return NextResponse.json(
+      { error: "Something went wrong loading requests. Check server logs." },
+      { status: 500 }
+    );
+  }
 }

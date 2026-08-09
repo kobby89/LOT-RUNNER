@@ -40,7 +40,7 @@ export default function TermsPage() {
             auction/doc fees or taxes.
           </p>
 
-          <h3>5. Deposits and refunds</h3>
+          <h3 id="refunds">5. Deposits and refunds</h3>
           <p>
             We require a deposit (currently {"20%"} of the quoted total, shown at checkout) before we
             place any bid on your behalf. This deposit is:

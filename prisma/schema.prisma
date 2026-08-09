@@ -49,6 +49,12 @@ model Request {
   // preferences, not structured business data we query/report on.
   searchCriteria Json?
 
+  // --- vehicle options we've curated for the customer to choose from ---
+  // Array of { id, label, lotNumber, price, description, imageUrl }.
+  // Shown on the customer dashboard before they commit to a quote/deposit.
+  vehicleOptions   Json?
+  selectedOptionId String?
+
   // --- our quote (set once we've reviewed the real listing) ---
   quotedHammer      Float?   // expected/actual winning bid
   quotedAuctionFees Float?   // auction house + doc fees

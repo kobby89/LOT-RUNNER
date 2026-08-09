@@ -19,6 +19,15 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   return NextResponse.json({ request });
 }
 
+const VehicleOptionSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  lotNumber: z.string().optional(),
+  price: z.number().optional(),
+  description: z.string().optional(),
+  imageUrl: z.string().optional(),
+});
+
 const UpdateSchema = z.object({
   status: z
     .enum([
@@ -38,6 +47,7 @@ const UpdateSchema = z.object({
   quotedAuctionFees: z.number().nonnegative().optional(),
   feePercent: z.number().min(0).max(1).optional(),
   note: z.string().optional(),
+  vehicleOptions: z.array(VehicleOptionSchema).optional(),
 });
 
 // PATCH /api/requests/:id — admin logs a real quote or moves the status
@@ -59,7 +69,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const { status, quotedHammer, quotedAuctionFees, feePercent, note } = parsed.data;
+  const { status, quotedHammer, quotedAuctionFees, feePercent, note, vehicleOptions } = parsed.data;
 
   // Recompute the quoted total any time the underlying numbers change,
   // so quotedTotal never goes stale relative to what's shown on the invoice.
@@ -72,19 +82,26 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       ? calculateQuote({ hammer, auctionFees, feePercent: pct }).total
       : existing.quotedTotal;
 
-  const updated = await prisma.request.update({
-    where: { id: params.id },
-    data: {
-      status: status ?? existing.status,
-      quotedHammer: hammer,
-      quotedAuctionFees: auctionFees,
-      feePercent: pct,
-      quotedTotal,
-      ...(status
-        ? { statusEvents: { create: { status, note } } }
-        : {}),
-    },
-  });
+  let updated;
+  try {
+    updated = await prisma.request.update({
+      where: { id: params.id },
+      data: {
+        status: status ?? existing.status,
+        quotedHammer: hammer,
+        quotedAuctionFees: auctionFees,
+        feePercent: pct,
+        quotedTotal,
+        ...(vehicleOptions !== undefined ? { vehicleOptions } : {}),
+        ...(status
+          ? { statusEvents: { create: { status, note } } }
+          : {}),
+      },
+    });
+  } catch (err) {
+    console.error("Failed to update request:", err);
+    return NextResponse.json({ error: "Failed to save changes. Check server logs." }, { status: 500 });
+  }
 
   const origin = req.headers.get("origin") || `https://${req.headers.get("host")}`;
   const dashboardUrl = `${origin}/dashboard/${updated.id}`;

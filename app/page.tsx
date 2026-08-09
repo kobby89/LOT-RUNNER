@@ -25,6 +25,10 @@ export default function HomePage() {
             accounts — you never touch a login you don&apos;t have access to. One flat 10% service fee,
             shown before you commit.
           </p>
+          <p style={{ fontSize: 13.5, color: "#cfcbc0", fontFamily: "var(--mono)", marginBottom: 24 }}>
+            Serving customers across the U.S. and internationally — including West Africa — with
+            Visa, PayPal, Mobile Money, and wire transfer all built in.
+          </p>
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
             <Link href="/request" className="btn-primary">Submit a Request</Link>
             <Link href="/quote" className="btn-ghost">See How Pricing Works</Link>
@@ -50,6 +54,39 @@ export default function HomePage() {
                 <div style={{ fontSize: 13.5, color: "#5a564a", lineHeight: 1.5 }}>{desc}</div>
               </div>
             ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="wrap">
+          <div className="sec-eyebrow">Getting your vehicle home</div>
+          <h2 className="sec-h">Shipping is entirely your call</h2>
+          <p className="sec-lead">
+            Once you own the vehicle, how it gets to you is up to you — we don't lock you into one
+            option.
+          </p>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 24 }}>
+            <div style={{ border: "1px solid var(--line-light)", padding: 24, background: "var(--chalk)" }}>
+              <div style={{ fontFamily: "var(--disp)", fontWeight: 600, fontSize: 17, marginBottom: 8 }}>
+                Use an independent transport broker
+              </div>
+              <p style={{ fontSize: 13.5, color: "#5a564a", lineHeight: 1.6 }}>
+                Many customers arrange pickup through independent vehicle-shipping brokers such as
+                EasyHaul, who quote and coordinate transport directly with you. We're not affiliated
+                with them — just pointing you to a common option others use.
+              </p>
+            </div>
+            <div style={{ border: "1px solid var(--line-light)", padding: 24, background: "var(--chalk)" }}>
+              <div style={{ fontFamily: "var(--disp)", fontWeight: 600, fontSize: 17, marginBottom: 8 }}>
+                Arrange your own pickup
+              </div>
+              <p style={{ fontSize: 13.5, color: "#5a564a", lineHeight: 1.6 }}>
+                Prefer to send your own hauler, a friend with a trailer, or pick it up yourself?
+                That's fine too — once the vehicle is paid for and title is transferred, it's yours
+                to move however works best for you.
+              </p>
+            </div>
           </div>
         </div>
       </section>

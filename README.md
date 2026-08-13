@@ -44,6 +44,8 @@ Back up production first. Legacy dashboard links are intentionally invalidated b
 
 The security migration intentionally retains the old floating-point money columns for a safe rolling deployment. The application no longer reads or writes them. Remove those columns only in a later cleanup migration after this release has been verified in production.
 
+The security migration also adds `vehicleOptions` and `selectedOptionId` with `IF NOT EXISTS`. This supports the existing Supabase database, which predates those Prisma fields, while remaining safe for fresh databases where the baseline already created them. All application tables have RLS enabled with no Data API policies because customers and staff access them only through the server-side application routes.
+
 ## Payment configuration
 
 Keep PayPal/Flutterwave in sandbox and Stripe in test mode until all flows have been exercised end-to-end with webhooks.

@@ -3,6 +3,8 @@ CREATE TYPE "PaymentStatus" AS ENUM ('PENDING', 'COMPLETED', 'FAILED', 'REFUNDED
 CREATE TYPE "PaymentPurpose" AS ENUM ('DEPOSIT');
 
 ALTER TABLE "Request"
+  ADD COLUMN IF NOT EXISTS "vehicleOptions" JSONB,
+  ADD COLUMN IF NOT EXISTS "selectedOptionId" TEXT,
   ADD COLUMN "accessTokenHash" TEXT,
   ADD COLUMN "accessTokenCiphertext" TEXT,
   ADD COLUMN "maxBudgetCents" INTEGER,
@@ -76,3 +78,12 @@ CREATE INDEX "RateLimitBucket_expiresAt_idx" ON "RateLimitBucket"("expiresAt");
 
 ALTER TABLE "Payment" ADD CONSTRAINT "Payment_requestId_fkey"
   FOREIGN KEY ("requestId") REFERENCES "Request"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- These tables live in Supabase's exposed public schema, but the application
+-- reaches them only through Prisma's server-side database connection. With no
+-- public policies, RLS blocks anon/authenticated Data API access while the
+-- table owner used by Prisma continues to operate normally.
+ALTER TABLE "Request" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "StatusEvent" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Payment" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "RateLimitBucket" ENABLE ROW LEVEL SECURITY;

@@ -19,12 +19,11 @@ SET
   "feeBps" = ROUND("feePercent" * 10000)::INTEGER,
   "quotedTotalCents" = CASE WHEN "quotedTotal" IS NULL THEN NULL ELSE ROUND("quotedTotal" * 100)::INTEGER END;
 
-ALTER TABLE "Request"
-  DROP COLUMN "maxBudget",
-  DROP COLUMN "quotedHammer",
-  DROP COLUMN "quotedAuctionFees",
-  DROP COLUMN "feePercent",
-  DROP COLUMN "quotedTotal";
+-- Keep the legacy floating-point columns during the rollout. The currently
+-- deployed application still reads them while this migration runs, whereas
+-- the new application reads the exact integer-cent columns above. Remove the
+-- legacy columns in a later cleanup migration after the new version has been
+-- stable in production.
 
 ALTER TABLE "Request"
   ADD CONSTRAINT "Request_money_nonnegative" CHECK (

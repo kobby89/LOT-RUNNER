@@ -42,6 +42,8 @@ npm run db:migrate
 
 Back up production first. Legacy dashboard links are intentionally invalidated because they lacked a separate access token. The next admin update to a legacy request creates its private token; any status email sent after that contains the new link.
 
+The security migration intentionally retains the old floating-point money columns for a safe rolling deployment. The application no longer reads or writes them. Remove those columns only in a later cleanup migration after this release has been verified in production.
+
 ## Payment configuration
 
 Keep PayPal/Flutterwave in sandbox and Stripe in test mode until all flows have been exercised end-to-end with webhooks.

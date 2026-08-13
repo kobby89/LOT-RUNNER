@@ -1,9 +1,13 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { formatUSD } from "@/lib/fee";
+import { formatUSDCents } from "@/lib/money";
 import DepositButton from "@/components/DepositButton";
 import VehicleOptionPicker from "@/components/VehicleOptionPicker";
+import { hasDashboardAccess } from "@/lib/request-access";
+import { vehicleOptionsFromJson } from "@/lib/vehicle-option";
+
+export const dynamic = "force-dynamic";
 
 const STEPS = [
   { key: "SUBMITTED", label: "Request\nSubmitted" },
@@ -27,15 +31,24 @@ const STATUS_ORDER = [
   "READY_FOR_PICKUP",
 ];
 
-export default async function DashboardPage({ params }: { params: { id: string } }) {
+export default async function DashboardPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ token?: string; deposit?: string }>;
+}) {
+  const { id } = await params;
+  const { token, deposit } = await searchParams;
   const request = await prisma.request.findUnique({
-    where: { id: params.id },
+    where: { id },
     include: { statusEvents: { orderBy: { createdAt: "asc" } } },
   });
 
-  if (!request) return notFound();
+  if (!request || !hasDashboardAccess(request.accessTokenHash, token)) return notFound();
 
   const currentIndex = STATUS_ORDER.indexOf(request.status);
+  const vehicleOptions = vehicleOptionsFromJson(request.vehicleOptions);
 
   return (
     <section className="section">
@@ -48,6 +61,15 @@ export default async function DashboardPage({ params }: { params: { id: string }
           Submitted {request.createdAt.toLocaleDateString()}. We&apos;ll update this page every time
           something changes — no need to call and check.
         </p>
+
+        {deposit && (
+          <div className={`notice ${deposit === "failed" ? "notice-error" : ""}`}>
+            {deposit === "success" && "Deposit confirmed. Your tracker has been updated."}
+            {deposit === "pending" && "Payment submitted. We are waiting for processor confirmation."}
+            {deposit === "cancelled" && "Checkout was cancelled; no status change was made."}
+            {deposit === "failed" && "Payment could not be verified. Contact us before trying again."}
+          </div>
+        )}
 
         <div className="dash">
           <div className="dash-head">
@@ -69,7 +91,7 @@ export default async function DashboardPage({ params }: { params: { id: string }
           </div>
         </div>
 
-        {request.vehicleOptions != null && (request.vehicleOptions as any[]).length > 0 && (
+        {vehicleOptions.length > 0 && (
           <div style={{ marginTop: 36 }}>
             <div className="sec-eyebrow">Pick a vehicle</div>
             <h3 style={{ fontFamily: "var(--disp)", fontSize: 22, marginTop: 0 }}>
@@ -77,18 +99,20 @@ export default async function DashboardPage({ params }: { params: { id: string }
             </h3>
             <VehicleOptionPicker
               requestId={request.id}
-              options={request.vehicleOptions as any[]}
+              options={vehicleOptions}
               selectedOptionId={request.selectedOptionId}
+              accessToken={token || ""}
+              locked={request.status !== "SUBMITTED"}
             />
             <p style={{ marginTop: 14 }}>
-              <Link href={`/dashboard/${request.id}/summary`} style={{ color: "var(--safety-dim)", fontSize: 13.5 }}>
+              <Link href={`/dashboard/${request.id}/summary${token ? `?token=${encodeURIComponent(token)}` : ""}`} style={{ color: "var(--safety-dim)", fontSize: 13.5 }}>
                 Download a summary of these options as a PDF →
               </Link>
             </p>
           </div>
         )}
 
-        {request.quotedTotal == null && (
+        {request.quotedTotalCents == null && (
           <div className="quote-ticket" style={{ marginTop: 28, maxWidth: 460 }}>
             <p style={{ fontSize: 14, margin: 0, lineHeight: 1.6 }}>
               {request.status === "SUBMITTED"
@@ -98,27 +122,29 @@ export default async function DashboardPage({ params }: { params: { id: string }
           </div>
         )}
 
-        {request.quotedTotal != null && (
+        {request.quotedTotalCents != null && (
           <div className="quote-ticket" style={{ marginTop: 28, maxWidth: 420 }}>
-            <div className="quote-row"><span className="label">Winning bid / Buy-It-Now</span><span className="val">{formatUSD(request.quotedHammer || 0)}</span></div>
-            <div className="quote-row"><span className="label">Auction &amp; doc fees</span><span className="val">{formatUSD(request.quotedAuctionFees || 0)}</span></div>
-            <div className="quote-row fee"><span className="label">Lotrunner service fee ({Math.round(request.feePercent * 100)}%)</span><span className="val">{formatUSD((request.quotedTotal || 0) - (request.quotedHammer || 0) - (request.quotedAuctionFees || 0))}</span></div>
-            <div className="quote-row total"><span className="label">Total</span><span className="val">{formatUSD(request.quotedTotal)}</span></div>
+            <div className="quote-row"><span className="label">Winning bid / Buy-It-Now</span><span className="val">{formatUSDCents(request.quotedHammerCents || 0)}</span></div>
+            <div className="quote-row"><span className="label">Auction &amp; doc fees</span><span className="val">{formatUSDCents(request.quotedAuctionFeesCents || 0)}</span></div>
+            <div className="quote-row fee"><span className="label">Lotrunner service fee ({request.feeBps / 100}%)</span><span className="val">{formatUSDCents((request.quotedTotalCents || 0) - (request.quotedHammerCents || 0) - (request.quotedAuctionFeesCents || 0))}</span></div>
+            <div className="quote-row total"><span className="label">Total</span><span className="val">{formatUSDCents(request.quotedTotalCents)}</span></div>
 
             {request.status === "QUOTE_APPROVED" && (
               <>
                 <DepositButton
                   requestId={request.id}
-                  wireInstructions={{
-                    bankName: process.env.WIRE_BANK_NAME || "Not configured yet",
-                    accountName: process.env.WIRE_ACCOUNT_NAME || "Not configured yet",
-                    accountNumber: process.env.WIRE_ACCOUNT_NUMBER || "Not configured yet",
-                    routingNumber: process.env.WIRE_ROUTING_NUMBER || "Not configured yet",
-                    swift: process.env.WIRE_SWIFT || "Not configured yet",
-                  }}
+                  accessToken={token || ""}
+                  wireInstructions={process.env.WIRE_BANK_NAME && process.env.WIRE_ACCOUNT_NAME && process.env.WIRE_ACCOUNT_NUMBER && process.env.WIRE_ROUTING_NUMBER ? {
+                    bankName: process.env.WIRE_BANK_NAME,
+                    accountName: process.env.WIRE_ACCOUNT_NAME,
+                    accountNumber: process.env.WIRE_ACCOUNT_NUMBER,
+                    routingNumber: process.env.WIRE_ROUTING_NUMBER,
+                    swift: process.env.WIRE_SWIFT || "N/A",
+                  } : null}
                 />
                 <p style={{ fontSize: 12, color: "#8a8578", marginTop: 12, lineHeight: 1.6 }}>
-                  Your deposit is fully refundable if we don't win this vehicle. It becomes
+                  Your deposit is refundable if we don't win this vehicle, subject to any processor
+                  fees the payment provider does not return. It becomes
                   non-refundable only if we win at or under your approved quote and you decide not
                   to proceed. Full details in our{" "}
                   <Link href="/terms#refunds" style={{ color: "var(--safety-dim)" }}>Refund Policy</Link>.
@@ -142,7 +168,7 @@ export default async function DashboardPage({ params }: { params: { id: string }
             </div>
             <div className="ticket-car">{request.makeModel || "Your vehicle"}</div>
             <div className="ticket-meta">
-              <span>Won for {formatUSD(request.quotedHammer || 0)}</span>
+              <span>Won for {formatUSDCents(request.quotedHammerCents || 0)}</span>
             </div>
             <p style={{ fontSize: 13, color: "#6b6759", margin: 0 }}>
               Congratulations — we won this at auction on your behalf. Check the timeline below for

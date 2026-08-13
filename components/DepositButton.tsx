@@ -12,10 +12,12 @@ type WireInstructions = {
 
 export default function DepositButton({
   requestId,
+  accessToken,
   wireInstructions,
 }: {
   requestId: string;
-  wireInstructions: WireInstructions;
+  accessToken: string;
+  wireInstructions: WireInstructions | null;
 }) {
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -28,14 +30,14 @@ export default function DepositButton({
     try {
       const res = await fetch("/api/checkout", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-dashboard-token": accessToken },
         body: JSON.stringify({ requestId }),
       });
       const data = await res.json();
       if (!res.ok || !data.url) throw new Error(data.error || "Couldn't start checkout.");
       window.location.href = data.url;
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Couldn't start checkout.");
       setLoading(null);
     }
   }
@@ -46,14 +48,14 @@ export default function DepositButton({
     try {
       const res = await fetch("/api/checkout-paypal", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-dashboard-token": accessToken },
         body: JSON.stringify({ requestId }),
       });
       const data = await res.json();
       if (!res.ok || !data.url) throw new Error(data.error || "Couldn't start checkout.");
       window.location.href = data.url;
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Couldn't start checkout.");
       setLoading(null);
     }
   }
@@ -64,14 +66,14 @@ export default function DepositButton({
     try {
       const res = await fetch("/api/checkout-flutterwave", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-dashboard-token": accessToken },
         body: JSON.stringify({ requestId, currency }),
       });
       const data = await res.json();
       if (!res.ok || !data.url) throw new Error(data.error || "Couldn't start checkout.");
       window.location.href = data.url;
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Couldn't start checkout.");
       setLoading(null);
     }
   }
@@ -82,13 +84,13 @@ export default function DepositButton({
     try {
       const res = await fetch("/api/wire-notify", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-dashboard-token": accessToken },
         body: JSON.stringify({ requestId }),
       });
       if (!res.ok) throw new Error("Couldn't record that. Try again or contact us directly.");
       setWireConfirmed(true);
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Couldn't record the wire notification.");
     } finally {
       setLoading(null);
     }
@@ -111,14 +113,16 @@ export default function DepositButton({
         >
           Mobile Money (GH/NG)
         </button>
-        <button
-          className="btn-ghost"
-          type="button"
-          onClick={() => setOpen(open === "wire" ? null : "wire")}
-          disabled={!!loading}
-        >
-          Wire Transfer
-        </button>
+        {wireInstructions && (
+          <button
+            className="btn-ghost"
+            type="button"
+            onClick={() => setOpen(open === "wire" ? null : "wire")}
+            disabled={!!loading}
+          >
+            Wire Transfer
+          </button>
+        )}
       </div>
 
       {open === "momo" && (
@@ -132,7 +136,7 @@ export default function DepositButton({
         </div>
       )}
 
-      {open === "wire" && (
+      {open === "wire" && wireInstructions && (
         <div className="quote-ticket" style={{ marginTop: 12, maxWidth: 420 }}>
           <p style={{ fontSize: 13, marginTop: 0 }}>
             Send your deposit to:

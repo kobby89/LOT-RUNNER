@@ -16,10 +16,14 @@ async function getUsdRates(): Promise<Record<string, number>> {
     return cachedRates.rates;
   }
 
-  const res = await fetch("https://open.er-api.com/v6/latest/USD");
-  const data = await res.json();
+  const res = await fetch("https://open.er-api.com/v6/latest/USD", {
+    signal: AbortSignal.timeout(8_000),
+    next: { revalidate: 3600 },
+  });
+  if (!res.ok) throw new Error("Exchange rate lookup failed");
+  const data = await res.json() as { result?: string; rates?: Record<string, number> };
 
-  if (data.result !== "success") {
+  if (data.result !== "success" || !data.rates) {
     throw new Error("Exchange rate lookup failed");
   }
 
@@ -31,7 +35,8 @@ async function getUsdRates(): Promise<Record<string, number>> {
  * Converts a USD amount to the given currency at today's rate.
  * Rounds to 2 decimal places.
  */
-export async function convertFromUSD(amountUSD: number, toCurrency: "GHS" | "NGN") {
+export async function convertUsdCentsToMinor(amountUsdCents: number, toCurrency: "GHS" | "NGN") {
+  if (!Number.isSafeInteger(amountUsdCents) || amountUsdCents <= 0) throw new Error("Invalid USD amount");
   const rates = await getUsdRates();
   const rate = rates[toCurrency];
 
@@ -39,5 +44,5 @@ export async function convertFromUSD(amountUSD: number, toCurrency: "GHS" | "NGN
     throw new Error(`No exchange rate available for ${toCurrency}`);
   }
 
-  return Math.round(amountUSD * rate * 100) / 100;
+  return Math.round(amountUsdCents * rate);
 }

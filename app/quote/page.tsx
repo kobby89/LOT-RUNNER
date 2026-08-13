@@ -23,7 +23,7 @@ export default function QuotePage() {
           charge. Nothing hidden at pickup.
         </p>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 48 }}>
+        <div className="quote-grid">
           <div>
             <div className="field">
               <label htmlFor="hammer">Expected winning bid ($)</label>

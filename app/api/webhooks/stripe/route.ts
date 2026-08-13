@@ -1,49 +1,60 @@
 import { NextRequest, NextResponse } from "next/server";
-import { stripe } from "@/lib/stripe";
+import Stripe from "stripe";
+import { getStripe } from "@/lib/stripe";
 import { prisma } from "@/lib/prisma";
 import { sendDepositReceivedEmail } from "@/lib/email";
-import Stripe from "stripe";
+import { getAppUrl } from "@/lib/app-url";
+import { completeVerifiedPayment, PaymentVerificationError } from "@/lib/payment-integrity";
+import { decryptDashboardToken } from "@/lib/request-access";
 
-// POST /api/webhooks/stripe — Stripe calls this automatically when a
-// payment finishes. This is what actually flips a request's status to
-// DEPOSIT_RECEIVED — never trust the success_url redirect alone for
-// that, since a customer could close the tab or the browser could lie;
-// only Stripe's server-to-server webhook is authoritative.
 export async function POST(req: NextRequest) {
   const body = await req.text();
   const signature = req.headers.get("stripe-signature");
+  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!signature || !secret) return NextResponse.json({ error: "Webhook is not configured." }, { status: 503 });
 
   let event: Stripe.Event;
-
   try {
-    event = stripe.webhooks.constructEvent(body, signature!, process.env.STRIPE_WEBHOOK_SECRET!);
-  } catch (err) {
-    console.error("Stripe webhook signature verification failed:", err);
+    event = getStripe().webhooks.constructEvent(body, signature, secret);
+  } catch (error) {
+    console.error("Stripe webhook signature verification failed:", error);
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 
-  if (event.type === "checkout.session.completed") {
-    const session = event.data.object as Stripe.Checkout.Session;
-    const requestId = session.metadata?.requestId;
+  if (event.type !== "checkout.session.completed") return NextResponse.json({ received: true });
 
-    if (requestId) {
-      const updated = await prisma.request.update({
-        where: { id: requestId },
-        data: {
-          status: "DEPOSIT_RECEIVED",
-          statusEvents: {
-            create: {
-              status: "DEPOSIT_RECEIVED",
-              note: `Deposit of $${((session.amount_total || 0) / 100).toFixed(2)} received via Stripe.`,
-            },
-          },
-        },
-      });
-
-      const origin = req.headers.get("origin") || `https://${req.headers.get("host")}`;
-      await sendDepositReceivedEmail(updated.contactEmail, updated.customerName, `${origin}/dashboard/${updated.id}`);
-    }
+  const session = event.data.object as Stripe.Checkout.Session;
+  const paymentId = session.metadata?.paymentId;
+  if (!paymentId) return NextResponse.json({ received: true });
+  if (session.payment_status !== "paid" || session.amount_total == null || !session.currency) {
+    return NextResponse.json({ error: "Payment is not settled." }, { status: 409 });
   }
 
-  return NextResponse.json({ received: true });
+  try {
+    const result = await completeVerifiedPayment({
+      paymentId,
+      provider: "STRIPE",
+      providerReference: session.id,
+      providerTransactionId:
+        typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id,
+      amountMinor: session.amount_total,
+      currency: session.currency.toUpperCase(),
+      note: `Deposit of $${(session.amount_total / 100).toFixed(2)} received via Stripe.`,
+      metadata: { eventId: event.id, sessionId: session.id },
+    });
+
+    if (!result.duplicate && result.advanced) {
+      const request = await prisma.request.findUniqueOrThrow({ where: { id: result.requestId } });
+      const token = decryptDashboardToken(request.accessTokenCiphertext);
+      const dashboardUrl = `${getAppUrl(req)}/dashboard/${request.id}${token ? `?token=${encodeURIComponent(token)}` : ""}`;
+      await sendDepositReceivedEmail(request.contactEmail, request.customerName, dashboardUrl);
+    }
+    return NextResponse.json({ received: true });
+  } catch (error) {
+    console.error("Stripe webhook verification failed:", error);
+    return NextResponse.json(
+      { error: error instanceof PaymentVerificationError ? error.message : "Webhook processing failed." },
+      { status: error instanceof PaymentVerificationError ? 400 : 500 }
+    );
+  }
 }

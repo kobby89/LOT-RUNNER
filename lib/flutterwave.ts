@@ -5,11 +5,10 @@
  * the currency you pass, same as Paystack did — just a different
  * processor per your preference.
  *
- * CURRENCY CAVEAT — same one as before, still applies: quotes in this
- * app are calculated in USD, but Flutterwave charges in GHS/NGN. This
- * passes the number straight through without converting. Wire in a
- * live FX rate, or quote Ghanaian/Nigerian customers directly in local
- * currency, before taking a real deposit this way.
+ * Quotes are calculated in USD; the checkout route converts the exact
+ * USD deposit to local minor units before creating a payment record.
+ * The verification route requires that same reference, amount, and
+ * currency before advancing the request.
  */
 
 const FLW_BASE = "https://api.flutterwave.com/v3";
@@ -25,6 +24,7 @@ export async function initializeFlutterwavePayment(params: {
   customerName: string;
   meta?: Record<string, unknown>;
 }) {
+  if (!process.env.FLW_SECRET_KEY) throw new Error("Flutterwave is not configured.");
   const res = await fetch(`${FLW_BASE}/payments`, {
     method: "POST",
     headers: {
@@ -44,11 +44,37 @@ export async function initializeFlutterwavePayment(params: {
     }),
   });
 
-  const data = await res.json();
+  const data = await res.json() as { status?: string; message?: string; data?: { link?: string } };
 
-  if (data.status !== "success") {
+  if (!res.ok || data.status !== "success" || !data.data?.link) {
     throw new Error(data.message || "Flutterwave initialization failed");
   }
 
-  return data.data as { link: string };
+  return { link: data.data.link };
+}
+
+export type VerifiedFlutterwaveTransaction = {
+  id: number;
+  tx_ref: string;
+  status: string;
+  amount: number;
+  currency: string;
+  meta?: { requestId?: string; paymentId?: string };
+};
+
+export async function verifyFlutterwaveTransaction(transactionId: number) {
+  if (!process.env.FLW_SECRET_KEY) throw new Error("Flutterwave is not configured.");
+  const res = await fetch(`${FLW_BASE}/transactions/${encodeURIComponent(String(transactionId))}/verify`, {
+    headers: { Authorization: `Bearer ${process.env.FLW_SECRET_KEY}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+  const payload = await res.json() as {
+    status?: string;
+    message?: string;
+    data?: VerifiedFlutterwaveTransaction;
+  };
+  if (!res.ok || payload.status !== "success" || !payload.data) {
+    throw new Error(payload.message || "Flutterwave verification failed");
+  }
+  return payload.data;
 }

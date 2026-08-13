@@ -14,16 +14,34 @@ datasource db {
 }
 
 enum RequestStatus {
-  SUBMITTED          // customer sent the request, no quote yet
-  QUOTE_SENT         // we've priced it and sent a quote
-  QUOTE_APPROVED     // customer approved the quote
-  DEPOSIT_RECEIVED   // customer paid the deposit
-  BIDDING_LIVE       // we're actively bidding / buy-it-now in progress
-  WON                // we won the auction / completed the purchase
-  LOST                // we did not win (budget exceeded, outbid, etc.)
-  INVOICED           // final invoice sent to customer
-  READY_FOR_PICKUP   // paid in full, vehicle ready for handoff
-  CANCELLED          // request withdrawn by customer or us
+  SUBMITTED // customer sent the request, no quote yet
+  QUOTE_SENT // we've priced it and sent a quote
+  QUOTE_APPROVED // customer approved the quote
+  DEPOSIT_RECEIVED // customer paid the deposit
+  BIDDING_LIVE // we're actively bidding / buy-it-now in progress
+  WON // we won the auction / completed the purchase
+  LOST // we did not win (budget exceeded, outbid, etc.)
+  INVOICED // final invoice sent to customer
+  READY_FOR_PICKUP // paid in full, vehicle ready for handoff
+  CANCELLED // request withdrawn by customer or us
+}
+
+enum PaymentProvider {
+  STRIPE
+  PAYPAL
+  FLUTTERWAVE
+  WIRE
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+enum PaymentPurpose {
+  DEPOSIT
 }
 
 model Request {
@@ -32,17 +50,19 @@ model Request {
   updatedAt DateTime @updatedAt
 
   // --- who's asking ---
-  customerName  String
-  contactEmail  String
-  contactPhone  String?
+  customerName          String
+  contactEmail          String
+  contactPhone          String?
+  accessTokenHash       String? @unique
+  accessTokenCiphertext String?
 
   // --- what they want ---
-  lotNumber   String?   // if they already found a specific listing
-  makeModel   String?
-  yearRangeMin Int?
-  yearRangeMax Int?
-  maxBudget   Float?    // customer's all-in ceiling
-  notes       String?
+  lotNumber      String? // if they already found a specific listing
+  makeModel      String?
+  yearRangeMin   Int?
+  yearRangeMax   Int?
+  maxBudgetCents Int? // customer's all-in ceiling, stored exactly in USD cents
+  notes          String?
   // Every other "Find Vehicle" filter (loss type, damage, title type,
   // odometer, fuel, transmission, colors, etc.) — kept as one flexible
   // JSON blob instead of two dozen columns, since these are search
@@ -56,14 +76,15 @@ model Request {
   selectedOptionId String?
 
   // --- our quote (set once we've reviewed the real listing) ---
-  quotedHammer      Float?   // expected/actual winning bid
-  quotedAuctionFees Float?   // auction house + doc fees
-  feePercent        Float    @default(0.10) // Lotrunner's cut, e.g. 0.10 = 10%
-  quotedTotal       Float?   // hammer + auctionFees + (hammer * feePercent)
+  quotedHammerCents      Int? // expected/actual winning bid
+  quotedAuctionFeesCents Int? // auction house + doc fees
+  feeBps                 Int  @default(1000) // basis points; 1000 = 10%
+  quotedTotalCents       Int? // hammer + auctionFees + service fee
 
   status RequestStatus @default(SUBMITTED)
 
   statusEvents StatusEvent[]
+  payments     Payment[]
 
   @@index([status])
   @@index([contactEmail])
@@ -80,4 +101,32 @@ model StatusEvent {
   createdAt DateTime      @default(now())
 
   @@index([requestId])
+}
+
+model Payment {
+  id                    String          @id @default(cuid())
+  requestId             String
+  request               Request         @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  provider              PaymentProvider
+  purpose               PaymentPurpose  @default(DEPOSIT)
+  providerReference     String?         @unique
+  providerTransactionId String?         @unique
+  amountMinor           Int
+  currency              String          @db.VarChar(3)
+  usdEquivalentCents    Int
+  status                PaymentStatus   @default(PENDING)
+  metadata              Json?
+  completedAt           DateTime?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  @@index([requestId, status])
+}
+
+model RateLimitBucket {
+  key       String   @id
+  count     Int      @default(1)
+  expiresAt DateTime
+
+  @@index([expiresAt])
 }

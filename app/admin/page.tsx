@@ -17,6 +17,7 @@ type Req = {
   quotedTotal?: number;
   vehicleOptions?: VehicleOption[];
   selectedOptionId?: string;
+  payments?: Array<{ id: string; provider: string; status: string; amountMinor: number; currency: string; createdAt: string }>;
   createdAt: string;
 };
 
@@ -40,9 +41,10 @@ export default function AdminPage() {
   const [requests, setRequests] = useState<Req[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<Record<string, boolean> | null>(null);
+  const [checkingSession, setCheckingSession] = useState(true);
 
-  async function loadRequests(t: string) {
-    const res = await fetch("/api/requests", { headers: { "x-admin-token": t } });
+  async function loadRequests() {
+    const res = await fetch("/api/requests");
 
     if (!res.ok) {
       let message = res.status === 401 ? "Invalid admin token." : `Server error (${res.status}). Check Vercel logs.`;
@@ -62,7 +64,7 @@ export default function AdminPage() {
       setRequests(requests);
       setAuthed(true);
       setError(null);
-      fetch("/api/system-status", { headers: { "x-admin-token": t } })
+      fetch("/api/system-status")
         .then((r) => r.json())
         .then(setStatus)
         .catch(() => {});
@@ -72,19 +74,61 @@ export default function AdminPage() {
     }
   }
 
+  async function login() {
+    setError(null);
+    const response = await fetch("/api/admin/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      setError(body?.error || "Unable to sign in.");
+      return;
+    }
+    setToken("");
+    await loadRequests();
+  }
+
+  async function logout() {
+    await fetch("/api/admin/logout", { method: "POST" });
+    setAuthed(false);
+    setRequests([]);
+    setStatus(null);
+  }
+
+  useEffect(() => {
+    fetch("/api/admin/session")
+      .then((response) => response.json())
+      .then(async (session) => {
+        if (session.authenticated) await loadRequests();
+      })
+      .catch(() => undefined)
+      .finally(() => setCheckingSession(false));
+  }, []);
+
   async function updateRequest(id: string, patch: Partial<Req>): Promise<boolean> {
     try {
       const res = await fetch(`/api/requests/${id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", "x-admin-token": token },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
       });
       if (!res.ok) return false;
-      await loadRequests(token);
+      await loadRequests();
       return true;
     } catch {
       return false;
     }
+  }
+
+  async function cancelPayment(paymentId: string) {
+    const response = await fetch(`/api/payments/${paymentId}/cancel`, { method: "POST" });
+    if (response.ok) await loadRequests();
+  }
+
+  if (checkingSession) {
+    return <section className="section on-asphalt"><div className="wrap">Checking admin session…</div></section>;
   }
 
   if (!authed) {
@@ -94,19 +138,20 @@ export default function AdminPage() {
           <div className="sec-eyebrow">Staff only</div>
           <h2 className="sec-h" style={{ color: "var(--chalk)" }}>Admin access</h2>
           <div className="field">
-            <label>Admin token</label>
+            <label htmlFor="admin-token">Admin token</label>
             <input
+              id="admin-token"
               type="password"
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && loadRequests(token)}
+              onKeyDown={(e) => e.key === "Enter" && login()}
+              autoComplete="current-password"
             />
           </div>
           {error && <p style={{ color: "var(--safety)", fontFamily: "var(--mono)", fontSize: 13 }}>{error}</p>}
-          <button className="btn-primary" onClick={() => loadRequests(token)}>Enter</button>
+          <button className="btn-primary" onClick={login}>Enter</button>
           <p style={{ fontFamily: "var(--mono)", fontSize: 11.5, color: "#8a8578", marginTop: 20 }}>
-            This is a placeholder gate for local/dev use. Replace with real auth (Clerk, NextAuth, or
-            Supabase Auth) before this touches production.
+            Your long-lived token is exchanged for an eight-hour, HttpOnly admin session.
           </p>
         </div>
       </section>
@@ -117,7 +162,10 @@ export default function AdminPage() {
     <section className="section">
       <div className="wrap">
         <div className="sec-eyebrow">Staff dashboard</div>
-        <h2 className="sec-h">Open &amp; closed requests</h2>
+        <div className="admin-heading">
+          <h2 className="sec-h">Open &amp; closed requests</h2>
+          <button className="btn-ghost" onClick={logout}>Sign out</button>
+        </div>
 
         {status && (() => {
           const missing = Object.entries({
@@ -126,6 +174,9 @@ export default function AdminPage() {
             "PayPal": status.paypal,
             "Mobile Money (Flutterwave)": status.flutterwave,
             "Wire transfer bank details": status.wireTransfer,
+            "Application URL": status.appUrl,
+            "Dashboard link encryption": status.dashboardSecurity,
+            "Attorney review of customer terms": status.legalReviewed,
           }).filter(([, ok]) => !ok);
           if (missing.length === 0) return null;
           return (
@@ -139,7 +190,7 @@ export default function AdminPage() {
           );
         })()}
 
-        <table className="admin">
+        <div className="admin-table-wrap"><table className="admin">
           <thead>
             <tr>
               <th>Customer</th>
@@ -151,25 +202,30 @@ export default function AdminPage() {
               <th>Fee %</th>
               <th>Total</th>
               <th>Options</th>
+              <th>Payments</th>
               <th></th>
             </tr>
           </thead>
           <tbody>
             {requests.map((r) => (
-              <RequestRow key={r.id} request={r} onSave={(patch) => updateRequest(r.id, patch)} />
+              <RequestRow key={r.id} request={r} onSave={(patch) => updateRequest(r.id, patch)} onCancelPayment={cancelPayment} />
             ))}
           </tbody>
-        </table>
+        </table></div>
       </div>
     </section>
   );
 }
 
-function RequestRow({ request, onSave }: { request: Req; onSave: (patch: any) => Promise<boolean> }) {
+function RequestRow({ request, onSave, onCancelPayment }: {
+  request: Req;
+  onSave: (patch: Partial<Req>) => Promise<boolean>;
+  onCancelPayment: (paymentId: string) => Promise<void>;
+}) {
   const [status, setStatus] = useState(request.status);
   const [hammer, setHammer] = useState(request.quotedHammer ?? "");
   const [fees, setFees] = useState(request.quotedAuctionFees ?? "");
-  const [pct, setPct] = useState(request.feePercent);
+  const [pct, setPct] = useState(request.feePercent * 100);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [options, setOptions] = useState<VehicleOption[]>(request.vehicleOptions || []);
@@ -179,9 +235,9 @@ function RequestRow({ request, onSave }: { request: Req; onSave: (patch: any) =>
     setSaveState("saving");
     const ok = await onSave({
       status,
-      quotedHammer: hammer === "" ? undefined : hammer,
-      quotedAuctionFees: fees === "" ? 0 : fees,
-      feePercent: pct,
+      quotedHammer: typeof hammer === "number" ? hammer : undefined,
+      quotedAuctionFees: typeof fees === "number" ? fees : 0,
+      feePercent: pct / 100,
     });
     setSaveState(ok ? "saved" : "error");
     if (ok) setTimeout(() => setSaveState("idle"), 2000);
@@ -223,12 +279,22 @@ function RequestRow({ request, onSave }: { request: Req; onSave: (patch: any) =>
         </td>
         <td><input type="number" value={hammer} onChange={(e) => setHammer(e.target.value === "" ? "" : Number(e.target.value))} style={{ width: 90 }} /></td>
         <td><input type="number" value={fees} placeholder="0" onChange={(e) => setFees(e.target.value === "" ? "" : Number(e.target.value))} style={{ width: 90 }} /></td>
-        <td><input type="number" step={0.01} value={pct} onChange={(e) => setPct(Number(e.target.value))} style={{ width: 60 }} /></td>
+        <td><input aria-label="Service fee percentage" type="number" min={0} max={100} step={0.1} value={pct} onChange={(e) => setPct(Number(e.target.value))} style={{ width: 60 }} /></td>
         <td>{request.quotedTotal ? `$${request.quotedTotal.toLocaleString()}` : "—"}</td>
         <td>
           <button className="btn-ghost" style={{ padding: "6px 12px", fontSize: 11 }} onClick={() => setOptionsOpen((o) => !o)}>
             {options.length > 0 ? `${options.length} option${options.length > 1 ? "s" : ""}` : "Add options"}
           </button>
+        </td>
+        <td>
+          {request.payments?.length ? request.payments.map((payment) => (
+            <div key={`${payment.provider}-${payment.createdAt}`} style={{ fontSize: 11, whiteSpace: "nowrap" }}>
+              {payment.provider}: {payment.status}
+              {payment.status === "PENDING" && (
+                <button className="link-button" onClick={() => onCancelPayment(payment.id)}>Cancel</button>
+              )}
+            </div>
+          )) : "—"}
         </td>
         <td>
           <button className="btn-ghost" style={{ padding: "6px 12px", fontSize: 11 }} onClick={handleSave} disabled={saveState === "saving"}>
@@ -238,7 +304,7 @@ function RequestRow({ request, onSave }: { request: Req; onSave: (patch: any) =>
       </tr>
       {optionsOpen && (
         <tr>
-          <td colSpan={10} style={{ background: "#f6f4ee" }}>
+          <td colSpan={11} style={{ background: "#f6f4ee" }}>
             <div style={{ padding: "16px 4px" }}>
               <p style={{ fontSize: 12.5, color: "#6b6759", marginTop: 0 }}>
                 Add specific listings you've found for this customer to choose between. They'll see these

@@ -5,7 +5,7 @@ export default function TermsPage() {
         <div className="sec-eyebrow">Legal</div>
         <h2 className="sec-h">Terms of Service</h2>
         <p style={{ fontSize: 13, color: "#8a8578", fontFamily: "var(--mono)" }}>
-          Last updated: July 30, 2026 — Draft. Have a lawyer review before relying on this.
+          Last updated: August 13, 2026
         </p>
 
         <div style={{ fontSize: 15, lineHeight: 1.7, color: "#3a3833" }}>
@@ -46,7 +46,10 @@ export default function TermsPage() {
             place any bid on your behalf. This deposit is:
           </p>
           <ul>
-            <li><strong>Fully refundable</strong> if we do not win the vehicle at auction.</li>
+            <li>
+              <strong>Refundable</strong> if we do not win the vehicle at auction, less any payment
+              processor fee that the processor does not return to us.
+            </li>
             <li>
               <strong>Fully refundable</strong> if you cancel your request before we have placed a
               bid on your behalf.
@@ -91,10 +94,8 @@ export default function TermsPage() {
             These terms are governed by the laws of the State of South Carolina, USA, without
             regard to conflict-of-law principles. Any dispute arising from these terms or our
             services will be resolved in the state or federal courts located in South Carolina,
-            unless applicable law requires otherwise. [Confirm this with a lawyer — especially
-            given customers may be located outside South Carolina, including in Ghana and
-            Nigeria; cross-border enforcement and consumer-protection rules can affect what's
-            actually enforceable.]
+            unless applicable law requires otherwise. Mandatory consumer-protection rights in a
+            customer&apos;s jurisdiction are not waived by this section.
           </p>
 
           <h3>10. Changes to these terms</h3>

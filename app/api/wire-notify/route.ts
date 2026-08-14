@@ -1,37 +1,65 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { sendAdminWireNotice } from "@/lib/email";
+import { rateLimitResponse } from "@/lib/api-errors";
+import { readJson, RequestBodyError } from "@/lib/http";
+import { createPendingPayment, PaymentVerificationError, requireDepositReady } from "@/lib/payment-integrity";
+import { enforceRateLimit } from "@/lib/rate-limit";
+import { hasDashboardAccess } from "@/lib/request-access";
+import { depositAmountCents } from "@/lib/stripe";
 
-// POST /api/wire-notify — customer clicks "I've sent the wire transfer."
-// Unlike card/Mobile Money/PayPal, there's no API that can confirm a
-// bank wire landed — that has to be checked manually against your bank
-// account. This just logs the claim and leaves status as-is so you see
-// it in /admin and can move it to DEPOSIT_RECEIVED yourself once the
-// funds actually show up.
+const WireSchema = z.object({ requestId: z.string().cuid() });
+
 export async function POST(req: NextRequest) {
-  const { requestId } = await req.json();
-  if (!requestId) return NextResponse.json({ error: "Missing requestId" }, { status: 400 });
+  try {
+    await enforceRateLimit(req, "wire-notify", { limit: 3, windowMs: 60 * 60_000 });
+    const parsed = WireSchema.safeParse(await readJson(req, 2_000));
+    if (!parsed.success) return NextResponse.json({ error: "Invalid requestId" }, { status: 400 });
 
-  const request = await prisma.request.findUnique({ where: { id: requestId } });
-  if (!request) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    const request = await prisma.request.findUnique({ where: { id: parsed.data.requestId } });
+    if (!request || !hasDashboardAccess(request.accessTokenHash, req.headers.get("x-dashboard-token"))) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    requireDepositReady(request);
 
-  await prisma.request.update({
-    where: { id: requestId },
-    data: {
-      statusEvents: {
-        create: {
-          status: request.status,
-          note: "Customer indicated a wire transfer was sent — pending manual confirmation in your bank account.",
-        },
-      },
-    },
-  });
+    const amountCents = depositAmountCents(request.quotedTotalCents!);
+    const reference = `wire:${request.id}`;
+    const existingWire = await prisma.payment.findUnique({ where: { providerReference: reference } });
+    if (!existingWire) {
+      await createPendingPayment({
+        requestId: request.id,
+        provider: "WIRE",
+        providerReference: reference,
+        amountMinor: amountCents,
+        currency: "USD",
+        usdEquivalentCents: amountCents,
+      });
+    }
+    const logged = await prisma.$transaction(async (tx) => {
+      const alreadyLogged = await tx.statusEvent.findFirst({
+        where: { requestId: request.id, note: { startsWith: "Customer indicated a wire transfer was sent" } },
+      });
+      if (!alreadyLogged) {
+        await tx.statusEvent.create({
+          data: {
+            requestId: request.id,
+            status: request.status,
+            note: "Customer indicated a wire transfer was sent — pending manual bank confirmation.",
+          },
+        });
+      }
+      return !alreadyLogged;
+    });
 
-  // TODO: send yourself (the admin) an email/notification here so you
-  // know to go check the bank account, via Resend.
-  if (process.env.ADMIN_NOTIFY_EMAIL) {
-    await sendAdminWireNotice(process.env.ADMIN_NOTIFY_EMAIL, requestId);
+    if (logged && process.env.ADMIN_NOTIFY_EMAIL) await sendAdminWireNotice(process.env.ADMIN_NOTIFY_EMAIL, request.id);
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    const limited = rateLimitResponse(error);
+    if (limited) return limited;
+    if (error instanceof RequestBodyError) return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof PaymentVerificationError) return NextResponse.json({ error: error.message }, { status: 409 });
+    console.error("Wire notification failed:", error);
+    return NextResponse.json({ error: "Unable to record wire notification." }, { status: 500 });
   }
-
-  return NextResponse.json({ ok: true });
 }

@@ -1,8 +1,13 @@
 import Stripe from "stripe";
 
-export const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "", {
-  apiVersion: "2024-06-20",
-});
+let client: Stripe | null = null;
+
+export function getStripe() {
+  const key = process.env.STRIPE_SECRET_KEY;
+  if (!key) throw new Error("Stripe is not configured.");
+  client ??= new Stripe(key, { apiVersion: "2024-06-20" });
+  return client;
+}
 
 /**
  * How much of the quoted total we ask as a deposit before we place any
@@ -12,5 +17,6 @@ export const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "", {
 export const DEPOSIT_PERCENT = 0.2; // 20%
 
 export function depositAmountCents(quotedTotal: number) {
-  return Math.round(quotedTotal * DEPOSIT_PERCENT * 100);
+  if (!Number.isSafeInteger(quotedTotal) || quotedTotal <= 0) throw new RangeError("Invalid quote total.");
+  return Math.round(quotedTotal * DEPOSIT_PERCENT);
 }

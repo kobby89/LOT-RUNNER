@@ -7,17 +7,22 @@
     "postinstall": "prisma generate",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
-    "db:push": "prisma db push",
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:integration": "node --import tsx --test tests/integration/*.test.ts",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build",
+    "db:migrate": "prisma migrate deploy",
+    "db:migrate:dev": "prisma migrate dev",
     "db:studio": "prisma studio",
     "db:generate": "prisma generate"
   },
   "dependencies": {
     "@prisma/client": "^5.18.0",
-    "next": "14.2.5",
+    "next": "16.3.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "resend": "^3.5.0",
+    "resend": "6.19.0",
     "stripe": "^16.8.0",
     "zod": "^3.23.8"
   },
@@ -25,7 +30,10 @@
     "@types/node": "^20.14.9",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.3.0",
     "prisma": "^5.18.0",
+    "tsx": "^4.23.12",
     "typescript": "^5.5.3"
   }
 }

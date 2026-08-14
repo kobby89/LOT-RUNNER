@@ -1,55 +1,73 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { stripe, depositAmountCents, DEPOSIT_PERCENT } from "@/lib/stripe";
+import { getStripe, depositAmountCents, DEPOSIT_PERCENT } from "@/lib/stripe";
+import { getAppUrl } from "@/lib/app-url";
+import { rateLimitResponse } from "@/lib/api-errors";
+import { readJson, RequestBodyError } from "@/lib/http";
+import { createPendingPayment, failPayment, PaymentVerificationError, requireDepositReady } from "@/lib/payment-integrity";
+import { enforceRateLimit } from "@/lib/rate-limit";
+import { decryptDashboardToken, hasDashboardAccess } from "@/lib/request-access";
 
-// POST /api/checkout — customer clicks "Pay Deposit" on their dashboard.
-// Creates a Stripe Checkout session for 20% of the quoted total and
-// redirects them to Stripe's hosted payment page. We never touch card
-// details ourselves — Stripe handles all of that.
+const CheckoutSchema = z.object({ requestId: z.string().cuid() });
+
 export async function POST(req: NextRequest) {
-  const { requestId } = await req.json();
+  let paymentId: string | null = null;
+  try {
+    await enforceRateLimit(req, "stripe-checkout", { limit: 10, windowMs: 15 * 60_000 });
+    const parsed = CheckoutSchema.safeParse(await readJson(req, 2_000));
+    if (!parsed.success) return NextResponse.json({ error: "Invalid requestId" }, { status: 400 });
 
-  if (!requestId) {
-    return NextResponse.json({ error: "Missing requestId" }, { status: 400 });
-  }
+    const request = await prisma.request.findUnique({ where: { id: parsed.data.requestId } });
+    if (!request || !hasDashboardAccess(request.accessTokenHash, req.headers.get("x-dashboard-token"))) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    requireDepositReady(request);
 
-  const request = await prisma.request.findUnique({ where: { id: requestId } });
+    const amount = depositAmountCents(request.quotedTotalCents!);
+    const payment = await createPendingPayment({
+      requestId: request.id,
+      provider: "STRIPE",
+      amountMinor: amount,
+      currency: "USD",
+      usdEquivalentCents: amount,
+    });
+    paymentId = payment.id;
 
-  if (!request) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
-  }
-
-  if (!request.quotedTotal) {
-    return NextResponse.json(
-      { error: "This request doesn't have a quote yet — nothing to deposit against." },
-      { status: 400 }
-    );
-  }
-
-  const origin = req.headers.get("origin") || `https://${req.headers.get("host")}`;
-  const amount = depositAmountCents(request.quotedTotal);
-
-  const session = await stripe.checkout.sessions.create({
-    mode: "payment",
-    payment_method_types: ["card"],
-    customer_email: request.contactEmail,
-    line_items: [
-      {
+    const appUrl = getAppUrl(req);
+    const token = decryptDashboardToken(request.accessTokenCiphertext);
+    const dashboardUrl = `${appUrl}/dashboard/${request.id}${token ? `?token=${encodeURIComponent(token)}` : ""}`;
+    const separator = dashboardUrl.includes("?") ? "&" : "?";
+    const session = await getStripe().checkout.sessions.create({
+      mode: "payment",
+      payment_method_types: ["card"],
+      customer_email: request.contactEmail,
+      line_items: [{
         price_data: {
           currency: "usd",
           product_data: {
             name: `Deposit — ${request.makeModel || request.lotNumber || "vehicle request"}`,
-            description: `${Math.round(DEPOSIT_PERCENT * 100)}% deposit, held until the auction result is known. Refundable if we don't win.`,
+            description: `${Math.round(DEPOSIT_PERCENT * 100)}% deposit. Refund terms apply.`,
           },
           unit_amount: amount,
         },
         quantity: 1,
-      },
-    ],
-    metadata: { requestId: request.id },
-    success_url: `${origin}/dashboard/${request.id}?deposit=success`,
-    cancel_url: `${origin}/dashboard/${request.id}?deposit=cancelled`,
-  });
+      }],
+      metadata: { requestId: request.id, paymentId: payment.id },
+      success_url: `${dashboardUrl}${separator}deposit=pending`,
+      cancel_url: `${appUrl}/api/payments/cancel?paymentId=${encodeURIComponent(payment.id)}&token=${encodeURIComponent(token || "")}`,
+    }, { idempotencyKey: payment.id });
 
-  return NextResponse.json({ url: session.url });
+    if (!session.url) throw new Error("Stripe returned no checkout URL.");
+    await prisma.payment.update({ where: { id: payment.id }, data: { providerReference: session.id } });
+    return NextResponse.json({ url: session.url });
+  } catch (error) {
+    const limited = rateLimitResponse(error);
+    if (limited) return limited;
+    if (paymentId) await failPayment(paymentId, error instanceof Error ? error.message : "Checkout failed");
+    if (error instanceof RequestBodyError) return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof PaymentVerificationError) return NextResponse.json({ error: error.message }, { status: 409 });
+    console.error("Stripe checkout failed:", error);
+    return NextResponse.json({ error: "Card checkout is temporarily unavailable." }, { status: 503 });
+  }
 }

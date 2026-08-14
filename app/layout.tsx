@@ -14,7 +14,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <header className="site">
           <div className="nav">
             <Link href="/" className="brand"><span className="dot" />LOTRUNNER</Link>
-            <nav style={{ display: "flex", gap: 28, fontFamily: "var(--disp)", fontSize: 14, textTransform: "uppercase", letterSpacing: 1 }}>
+            <nav className="nav-links" aria-label="Primary navigation">
               <Link href="/quote" style={{ color: "#cfcbc0", textDecoration: "none" }}>Get a Quote</Link>
               <Link href="/request" style={{ color: "#cfcbc0", textDecoration: "none" }}>Request a Car</Link>
             </nav>

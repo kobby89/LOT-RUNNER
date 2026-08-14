@@ -17,7 +17,7 @@ export default function HomePage() {
       >
         <div className="wrap" style={{ position: "relative", zIndex: 1 }}>
           <div className="sec-eyebrow">Salvage &amp; insurance-auction concierge</div>
-          <h1 style={{ fontSize: 48, lineHeight: 1.05, margin: "0 0 20px", maxWidth: 640 }}>
+          <h1 className="hero-heading">
             You don&apos;t need a dealer license. <span style={{ color: "var(--safety)" }}>You need us.</span>
           </h1>
           <p className="sec-lead">
@@ -41,12 +41,12 @@ export default function HomePage() {
           <div className="sec-eyebrow">The process</div>
           <h2 className="sec-h">Four steps, no license required</h2>
           <p className="sec-lead">We hold the accredited auction accounts. You get the car.</p>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 24 }}>
+          <div className="process-grid">
             {[
               ["01", "You send the request", "A specific lot, or a make/model/budget. Either works."],
               ["02", "We quote the ceiling", "You approve a max bid or Buy-It-Now price, fee included."],
               ["03", "We bid or buy it", "Through our own licensed auction account. You track status live."],
-              ["04", "You pay & pick up", "Final invoice matches the quote exactly. Title transfers to you."],
+              ["04", "You pay & pick up", "Final invoice follows the approved quote and disclosed terms. Title transfers to you."],
             ].map(([num, title, desc]) => (
               <div key={num}>
                 <div style={{ fontFamily: "var(--mono)", fontSize: 12, color: "var(--safety-dim)", marginBottom: 8 }}>STEP {num}</div>
@@ -66,7 +66,7 @@ export default function HomePage() {
             Once you own the vehicle, how it gets to you is up to you — we don't lock you into one
             option.
           </p>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 24 }}>
+          <div className="shipping-grid">
             <div style={{ border: "1px solid var(--line-light)", padding: 24, background: "var(--chalk)" }}>
               <div style={{ fontFamily: "var(--disp)", fontWeight: 600, fontSize: 17, marginBottom: 8 }}>
                 Use an independent transport broker

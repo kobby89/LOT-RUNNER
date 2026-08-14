@@ -2,41 +2,58 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { capturePaypalOrder } from "@/lib/paypal";
 import { sendDepositReceivedEmail } from "@/lib/email";
+import { getAppUrl } from "@/lib/app-url";
+import { decimalStringToMinor } from "@/lib/money";
+import { completeVerifiedPayment, PaymentVerificationError } from "@/lib/payment-integrity";
+import { decryptDashboardToken } from "@/lib/request-access";
 
-// GET /api/paypal/capture — PayPal redirects the customer here after
-// they approve payment, with ?token=<orderId>. We capture the funds
-// server-side right here (not via a separate webhook — PayPal's REST
-// flow captures synchronously) then send the customer on to their
-// dashboard.
 export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const orderId = searchParams.get("token");
-  const requestId = searchParams.get("requestId");
-  const origin = `${req.nextUrl.protocol}//${req.nextUrl.host}`;
+  const orderId = req.nextUrl.searchParams.get("token");
+  const paymentId = req.nextUrl.searchParams.get("paymentId");
+  let appUrl: string;
+  try {
+    appUrl = getAppUrl(req);
+  } catch {
+    return NextResponse.json({ error: "Application URL is not configured." }, { status: 503 });
+  }
 
-  if (!orderId || !requestId) {
-    return NextResponse.redirect(`${origin}/`);
+  if (!orderId || !paymentId) return NextResponse.redirect(`${appUrl}/?payment=invalid`);
+
+  const payment = await prisma.payment.findUnique({ where: { id: paymentId }, include: { request: true } });
+  if (!payment || payment.provider !== "PAYPAL" || payment.providerReference !== orderId) {
+    return NextResponse.redirect(`${appUrl}/?payment=invalid`);
+  }
+  const dashboardToken = decryptDashboardToken(payment.request.accessTokenCiphertext);
+  const dashboardUrl = `${appUrl}/dashboard/${payment.requestId}${dashboardToken ? `?token=${encodeURIComponent(dashboardToken)}` : ""}`;
+  if (payment.status === "COMPLETED") {
+    return NextResponse.redirect(`${dashboardUrl}${dashboardUrl.includes("?") ? "&" : "?"}deposit=success`);
   }
 
   try {
     const capture = await capturePaypalOrder(orderId);
-
-    if (capture.status === "COMPLETED") {
-      const updated = await prisma.request.update({
-        where: { id: requestId },
-        data: {
-          status: "DEPOSIT_RECEIVED",
-          statusEvents: {
-            create: { status: "DEPOSIT_RECEIVED", note: "Deposit received via PayPal." },
-          },
-        },
-      });
-      await sendDepositReceivedEmail(updated.contactEmail, updated.customerName, `${origin}/dashboard/${updated.id}`);
+    const unit = capture.purchase_units?.find((item) => item.reference_id === payment.id);
+    const captured = unit?.payments?.captures?.find((item) => item.status === "COMPLETED");
+    if (capture.status !== "COMPLETED" || unit?.custom_id !== payment.requestId || !captured?.id || !captured.amount?.value) {
+      throw new PaymentVerificationError("PayPal capture data did not match the payment record.");
     }
-  } catch (err) {
-    console.error("PayPal capture failed:", err);
-    return NextResponse.redirect(`${origin}/dashboard/${requestId}?deposit=failed`);
-  }
 
-  return NextResponse.redirect(`${origin}/dashboard/${requestId}?deposit=success`);
+    const result = await completeVerifiedPayment({
+      paymentId: payment.id,
+      provider: "PAYPAL",
+      providerReference: orderId,
+      providerTransactionId: captured.id,
+      amountMinor: decimalStringToMinor(captured.amount.value),
+      currency: captured.amount.currency_code || "",
+      note: "Deposit received via PayPal.",
+      metadata: { orderId, captureId: captured.id },
+    });
+
+    if (!result.duplicate && result.advanced) {
+      await sendDepositReceivedEmail(payment.request.contactEmail, payment.request.customerName, dashboardUrl);
+    }
+    return NextResponse.redirect(`${dashboardUrl}${dashboardUrl.includes("?") ? "&" : "?"}deposit=success`);
+  } catch (error) {
+    console.error("PayPal capture failed:", error);
+    return NextResponse.redirect(`${dashboardUrl}${dashboardUrl.includes("?") ? "&" : "?"}deposit=failed`);
+  }
 }

@@ -1,24 +1,20 @@
 "use client";
 
 import { useState } from "react";
-
-type VehicleOption = {
-  id: string;
-  label: string;
-  lotNumber?: string;
-  price?: number;
-  description?: string;
-  imageUrl?: string;
-};
+import type { VehicleOption } from "@/lib/vehicle-option";
 
 export default function VehicleOptionPicker({
   requestId,
   options,
   selectedOptionId,
+  accessToken,
+  locked,
 }: {
   requestId: string;
   options: VehicleOption[];
   selectedOptionId: string | null;
+  accessToken: string;
+  locked: boolean;
 }) {
   const [selected, setSelected] = useState(selectedOptionId);
   const [loading, setLoading] = useState<string | null>(null);
@@ -30,7 +26,7 @@ export default function VehicleOptionPicker({
     try {
       const res = await fetch(`/api/requests/${requestId}/select-option`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-dashboard-token": accessToken },
         body: JSON.stringify({ optionId }),
       });
       if (!res.ok) {
@@ -38,8 +34,8 @@ export default function VehicleOptionPicker({
         throw new Error(body?.error || "Couldn't save your choice. Try again.");
       }
       setSelected(optionId);
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Couldn't save your choice.");
     } finally {
       setLoading(null);
     }
@@ -72,9 +68,9 @@ export default function VehicleOptionPicker({
                   className={isSelected ? "btn-primary" : "btn-ghost"}
                   style={{ width: "100%", marginTop: 10 }}
                   onClick={() => choose(o.id)}
-                  disabled={loading === o.id}
+                  disabled={locked || loading === o.id}
                 >
-                  {loading === o.id ? "Saving..." : isSelected ? "Selected ✓" : "Choose This One"}
+                  {loading === o.id ? "Saving..." : isSelected ? "Selected ✓" : locked ? "Selection locked" : "Choose This One"}
                 </button>
               </div>
             </div>

@@ -1,4 +1,8 @@
 import { PrismaClient } from "@prisma/client";
+import { normalizeDatabaseUrl } from "@/lib/database-url";
+
+const databaseUrl = normalizeDatabaseUrl(process.env.DATABASE_URL);
+if (databaseUrl) process.env.DATABASE_URL = databaseUrl;
 
 // Prevents hot-reload in dev from spawning a new PrismaClient (and a new
 // DB connection pool) on every file save.

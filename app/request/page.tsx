@@ -48,6 +48,14 @@ export default function RequestPage() {
       return;
     }
 
+    const lotNumber = String(form.get("lotNumber") || "").trim();
+    const requestedMake = String(form.get("make") || "");
+    const requestedModel = String(form.get("model") || "").trim();
+    if (!lotNumber && (requestedMake === "All" || !requestedMake) && !requestedModel) {
+      setError("Provide a lot number or the vehicle make/model you want.");
+      return;
+    }
+
     setSubmitting(true);
 
     // Every "Find Vehicle" filter that isn't left on "All" gets bundled
@@ -67,12 +75,17 @@ export default function RequestPage() {
 
     const yearMin = form.get("yearMin") ? Number(form.get("yearMin")) : undefined;
     const yearMax = form.get("yearMax") ? Number(form.get("yearMax")) : undefined;
+    if (yearMin && yearMax && yearMin > yearMax) {
+      setError("The minimum year cannot be later than the maximum year.");
+      setSubmitting(false);
+      return;
+    }
 
     const payload = {
       customerName,
       contactEmail,
       contactPhone: String(form.get("contactPhone") || "").trim() || undefined,
-      lotNumber: String(form.get("lotNumber") || "").trim() || undefined,
+      lotNumber: lotNumber || undefined,
       makeModel: [searchCriteria.make, searchCriteria.model].filter(Boolean).join(" ") || undefined,
       yearRangeMin: yearMin,
       yearRangeMax: yearMax,
@@ -102,9 +115,9 @@ export default function RequestPage() {
       }
 
       const { request } = await res.json();
-      router.push(`/dashboard/${request.id}`);
-    } catch (err: any) {
-      setError(err.message || "Something went wrong. Try again.");
+      router.push(`/dashboard/${request.id}?token=${encodeURIComponent(request.accessToken)}`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Try again.");
     } finally {
       setSubmitting(false);
     }
@@ -124,23 +137,23 @@ export default function RequestPage() {
           <div style={{ marginBottom: 24 }}>
             <div className="field">
               <label htmlFor="customerName">Full name</label>
-              <input id="customerName" name="customerName" type="text" placeholder="Jordan Reyes" />
+              <input id="customerName" name="customerName" type="text" placeholder="Jordan Reyes" required maxLength={100} autoComplete="name" />
             </div>
             <div className="field">
               <label htmlFor="contactEmail">Email</label>
-              <input id="contactEmail" name="contactEmail" type="text" inputMode="email" placeholder="jordan@email.com" />
+              <input id="contactEmail" name="contactEmail" type="email" placeholder="jordan@email.com" required maxLength={320} autoComplete="email" />
             </div>
             <div className="field">
               <label htmlFor="contactPhone">Phone (optional)</label>
-              <input id="contactPhone" name="contactPhone" type="tel" placeholder="(555) 555-5555" />
+              <input id="contactPhone" name="contactPhone" type="tel" placeholder="(555) 555-5555" maxLength={40} autoComplete="tel" />
             </div>
             <div className="field">
               <label htmlFor="lotNumber">Auction lot # (if known — skips everything below)</label>
-              <input id="lotNumber" name="lotNumber" type="text" placeholder="e.g. 48291" />
+              <input id="lotNumber" name="lotNumber" type="text" placeholder="e.g. 48291" maxLength={100} />
             </div>
             <div className="field">
               <label htmlFor="maxBudget">Max budget, all-in ($)</label>
-              <input id="maxBudget" name="maxBudget" type="number" placeholder="12000" />
+              <input id="maxBudget" name="maxBudget" type="number" min={1} max={100000000} step="0.01" placeholder="12000" />
             </div>
           </div>
 
@@ -151,12 +164,12 @@ export default function RequestPage() {
 
           <div className="field">
             <label htmlFor="model">Model</label>
-            <input id="model" name="model" type="text" placeholder="e.g. CR-V, Civic, Accord" />
+            <input id="model" name="model" type="text" maxLength={100} placeholder="e.g. CR-V, Civic, Accord" />
           </div>
 
           <div className="field">
             <label>Year</label>
-            <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+            <div className="year-range">
               <select name="yearMin" defaultValue="1996" style={{ flex: 1 }}>
                 {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
               </select>
@@ -191,7 +204,7 @@ export default function RequestPage() {
 
           <div className="field" style={{ marginTop: 8 }}>
             <label htmlFor="notes">Anything else we should know</label>
-            <textarea id="notes" name="notes" rows={3} placeholder="Preferred pickup timeline, must-have features..." />
+            <textarea id="notes" name="notes" rows={3} maxLength={2000} placeholder="Preferred pickup timeline, must-have features..." />
           </div>
 
           {error && <p style={{ color: "var(--safety)", fontFamily: "var(--mono)", fontSize: 13 }}>{error}</p>}

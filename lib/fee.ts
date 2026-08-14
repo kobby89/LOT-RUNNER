@@ -17,25 +17,52 @@ export type Quote = {
   total: number;
 };
 
+export type QuoteCents = {
+  hammerCents: number;
+  auctionFeesCents: number;
+  feeBps: number;
+  feeCents: number;
+  totalCents: number;
+};
+
+import { bpsToPercent, centsToDollars, dollarsToCents, formatUSDCents, percentToBps } from "@/lib/money";
+
 export function calculateQuote({ hammer, auctionFees, feePercent = 0.1 }: QuoteInput): Quote {
-  const safeHammer = Math.max(0, hammer || 0);
-  const safeFees = Math.max(0, auctionFees || 0);
-  const fee = round2(safeHammer * feePercent);
-  const total = round2(safeHammer + safeFees + fee);
+  const quote = calculateQuoteCents({
+    hammerCents: dollarsToCents(hammer || 0, "hammer"),
+    auctionFeesCents: dollarsToCents(auctionFees || 0, "auction fees"),
+    feeBps: percentToBps(feePercent),
+  });
 
   return {
-    hammer: round2(safeHammer),
-    auctionFees: round2(safeFees),
-    feePercent,
-    fee,
-    total,
+    hammer: centsToDollars(quote.hammerCents),
+    auctionFees: centsToDollars(quote.auctionFeesCents),
+    feePercent: bpsToPercent(quote.feeBps),
+    fee: centsToDollars(quote.feeCents),
+    total: centsToDollars(quote.totalCents),
   };
 }
 
-function round2(n: number) {
-  return Math.round(n * 100) / 100;
+export function calculateQuoteCents({
+  hammerCents,
+  auctionFeesCents,
+  feeBps = 1000,
+}: {
+  hammerCents: number;
+  auctionFeesCents: number;
+  feeBps?: number;
+}): QuoteCents {
+  if (!Number.isSafeInteger(hammerCents) || hammerCents < 0) throw new RangeError("Invalid hammer price.");
+  if (!Number.isSafeInteger(auctionFeesCents) || auctionFeesCents < 0) throw new RangeError("Invalid auction fees.");
+  bpsToPercent(feeBps);
+
+  const feeCents = Math.round((hammerCents * feeBps) / 10_000);
+  const totalCents = hammerCents + auctionFeesCents + feeCents;
+  if (!Number.isSafeInteger(totalCents)) throw new RangeError("Quote total is too large.");
+
+  return { hammerCents, auctionFeesCents, feeBps, feeCents, totalCents };
 }
 
 export function formatUSD(n: number) {
-  return n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+  return formatUSDCents(dollarsToCents(n));
 }

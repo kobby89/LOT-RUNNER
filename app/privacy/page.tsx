@@ -5,7 +5,7 @@ export default function PrivacyPage() {
         <div className="sec-eyebrow">Legal</div>
         <h2 className="sec-h">Privacy Policy</h2>
         <p style={{ fontSize: 13, color: "#8a8578", fontFamily: "var(--mono)" }}>
-          Last updated: July 30, 2026 — Draft. Have a lawyer review before relying on this.
+          Last updated: August 13, 2026
         </p>
 
         <div style={{ fontSize: 15, lineHeight: 1.7, color: "#3a3833" }}>
@@ -32,8 +32,8 @@ export default function PrivacyPage() {
               they hold.
             </li>
             <li>
-              <strong>Database hosting</strong> (Supabase) — where your request information is
-              stored securely.
+              <strong>Database hosting providers</strong> — where your request information is stored
+              and processed for the service.
             </li>
             <li>
               We do <strong>not</strong> sell your personal information to third parties.

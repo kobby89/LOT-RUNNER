@@ -1,12 +1,21 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import PrintButton from "@/components/PrintButton";
+import { hasDashboardAccess } from "@/lib/request-access";
+import { vehicleOptionsFromJson } from "@/lib/vehicle-option";
 
-export default async function SummaryPage({ params }: { params: { id: string } }) {
-  const request = await prisma.request.findUnique({ where: { id: params.id } });
-  if (!request) return notFound();
+export const dynamic = "force-dynamic";
 
-  const options = (request.vehicleOptions as any[]) || [];
+export default async function SummaryPage({ params, searchParams }: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ token?: string }>;
+}) {
+  const { id } = await params;
+  const { token } = await searchParams;
+  const request = await prisma.request.findUnique({ where: { id } });
+  if (!request || !hasDashboardAccess(request.accessTokenHash, token)) return notFound();
+
+  const options = vehicleOptionsFromJson(request.vehicleOptions);
 
   return (
     <section className="section">
@@ -55,9 +64,9 @@ export default async function SummaryPage({ params }: { params: { id: string } }
             a deposit, we begin bidding or purchasing on your behalf using our own auction account.
           </p>
           <p>
-            <strong>Refund policy summary:</strong> your deposit is fully refundable if we do not win
-            the vehicle. It becomes non-refundable only if we win at or under your approved quote and
-            you decide not to proceed with the purchase. Full terms at lotrunner.example/terms.
+            <strong>Refund policy summary:</strong> your deposit is refundable if we do not win the
+            vehicle, less any processor fee that the payment provider does not return. It becomes non-refundable only if we win at or under your approved quote and
+            you decide not to proceed with the purchase. See the Terms of Service on this website.
           </p>
         </div>
       </div>
